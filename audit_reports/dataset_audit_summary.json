@@ -1,0 +1,131 @@
+{
+  "original_files": {
+    "train_sequence.csv": {
+      "rows": 3864,
+      "pos": 1932,
+      "neg": 1932,
+      "unique_seqs": 3864,
+      "sha256": "ca1b920fadc6fe5880e9554b1cf6f07853986f0eb4651479e5ddc5097a3883fc"
+    },
+    "test_sequence.csv": {
+      "rows": 564,
+      "pos": 282,
+      "neg": 282,
+      "unique_seqs": 564,
+      "sha256": "9a1595d6e09daccc047d8a77055ecfc9aa368d6313c276711c8392dd1793e58c"
+    },
+    "predictions.csv": {
+      "rows": 564,
+      "sha256": "666d6119b69168445490587789523a2f034a595db5e7474c16fc479de3a1cedf",
+      "metrics_all_564": {
+        "n": 564,
+        "pos": 282,
+        "neg": 282,
+        "TP": 226,
+        "TN": 249,
+        "FP": 33,
+        "FN": 56,
+        "AUROC": 0.9172,
+        "AUPRC": 0.89,
+        "ACC": 0.8422,
+        "F1": 0.8355,
+        "MCC": 0.6867,
+        "SE": 0.8014,
+        "SP": 0.883
+      },
+      "metrics_excl_9_conflicts_555": {
+        "n": 555,
+        "pos": 273,
+        "neg": 282,
+        "TP": 226,
+        "TN": 249,
+        "FP": 33,
+        "FN": 47,
+        "AUROC": 0.9262,
+        "AUPRC": 0.8951,
+        "ACC": 0.8559,
+        "F1": 0.8496,
+        "MCC": 0.7123,
+        "SE": 0.8278,
+        "SP": 0.883
+      },
+      "metrics_ge90_excl_exact_98": {
+        "n": 98,
+        "pos": 79,
+        "neg": 19,
+        "TP": 78,
+        "TN": 17,
+        "FP": 2,
+        "FN": 1,
+        "AUROC": 0.9843,
+        "AUPRC": 0.9957,
+        "ACC": 0.9694,
+        "F1": 0.9811,
+        "MCC": 0.9006,
+        "SE": 0.9873,
+        "SP": 0.8947
+      },
+      "metrics_lt50_low_homology_247": {
+        "n": 247,
+        "pos": 81,
+        "neg": 166,
+        "TP": 55,
+        "TN": 142,
+        "FP": 24,
+        "FN": 26,
+        "AUROC": 0.8425,
+        "AUPRC": 0.5947,
+        "ACC": 0.7976,
+        "F1": 0.6875,
+        "MCC": 0.5379,
+        "SE": 0.679,
+        "SP": 0.8554
+      }
+    }
+  },
+  "audit_findings": {
+    "exact_train_test_overlaps": 9,
+    "exact_train_test_label_conflicts": 9,
+    "cross_split_ge90_global_nw_count": 107,
+    "cross_split_ge90_global_nw_pct": 18.97,
+    "cross_split_ge90_cdhit_minlen_count": 154,
+    "cross_split_ge90_cdhit_minlen_pct": 27.3,
+    "cross_split_ge80_global_nw_count": 165,
+    "cross_split_ge80_opposite_label_count": 15,
+    "test_len_10_to_17_pos": 89,
+    "test_len_10_to_17_neg": 0,
+    "within_test_ge90_removed_in_strict": 2
+  },
+  "cleaned_files": {
+    "train_sequence_conflict_free.csv": {
+      "rows": 3855,
+      "pos": 1932,
+      "neg": 1923,
+      "sha256": "101693fddd8f95a5e0d6d991e9c70ee25f80e44bbaf554549bf821ea4bb29f88"
+    },
+    "test_sequence_conflict_free.csv": {
+      "rows": 563,
+      "pos": 282,
+      "neg": 281,
+      "sha256": "c57657b8fa754ee3b9571e91b25e7b9580990bd154679ee34d8bf9571c837190"
+    },
+    "train_sequence_cdhit90_strict.csv": {
+      "rows": 3855,
+      "pos": 1932,
+      "neg": 1923,
+      "sha256": "101693fddd8f95a5e0d6d991e9c70ee25f80e44bbaf554549bf821ea4bb29f88"
+    },
+    "test_sequence_cdhit90_strict.csv": {
+      "rows": 462,
+      "pos": 199,
+      "neg": 263,
+      "sha256": "26849e753201ffbd790852142755eb441d09b79985ae21ded77fd3b251cf841b"
+    },
+    "test_sequence_low_homology_lt50.csv": {
+      "rows": 248,
+      "pos": 82,
+      "neg": 166,
+      "sha256": "9b707216cd25c284d73e4824554f4ff03f191435766993e6e8b44b919d7ddba9"
+    }
+  }
+}

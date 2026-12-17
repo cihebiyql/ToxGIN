@@ -1,149 +1,103 @@
-import os
+#!/usr/bin/env python3
+"""Inference script for ToxGIN.
+
+Key fixes over the initial release:
+1. Aligned default paths with `README.md`, `predict.ipynb`, and Google Drive folders
+   (`--data-dir test_dataset`, `--model model/best_model.pth`).
+2. Added `map_location=device` to `torch.load` so inference works on CPU-only machines.
+3. Supports both indexed CSVs (`Unnamed: 0,sequence,label`) and plain CSVs (`sequence[,label]`).
+4. Replaced duplicate-unsafe `uni_to_index` with verified positional indexing aligned to `dgl_graph.bin`
+   (and cross-checked against `manifest.json` when present).
+5. Automatically prints evaluation metrics when a ground-truth `label` column is present.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import dgl
 import numpy as np
 import pandas as pd
 import torch
-import dgl
-import time
-import csv
 from torch.utils.data import DataLoader
-from sklearn.metrics import roc_auc_score, average_precision_score
-from torch.utils.tensorboard import SummaryWriter
 
-# 定义 GraphDataset 类，主要用于数据的加载
-class GraphDataset(torch.utils.data.Dataset):
-    def __init__(self, scv_path, dir_path, indexes=None, add_self_loop=False):
-        super(GraphDataset, self).__init__()
-        self.dir_path = dir_path
-        self.graphs, label_dict = dgl.load_graphs(self.dir_path+'/dgl_graph.bin')
-        self.df = pd.read_csv(scv_path, index_col=0)
-        self.add_self_loop = add_self_loop
-        self.uni_to_index = {uni: idx for idx, uni in enumerate(self.df['sequence'])}
-        if indexes is None:
-            self.indexes = self.df.index
-        else:
-            self.indexes = indexes
+from train import GNNModel, GraphDataset, evaluate_predictions
 
-    def __getitem__(self, i):
-        idx = self.indexes[i]
-        row = self.df.loc[idx]
-        uni_id = row['sequence']
-        graph_index = self.uni_to_index[uni_id]
-        graph = self.graphs[graph_index].clone()
-        if self.add_self_loop:
-            graph = dgl.add_self_loop(graph)
 
-        wildtype_feature = np.load(self.dir_path+'/'+row.sequence+'.npz')
-        wildtype_seq = wildtype_feature['wildtype_seq']
-        graph.ndata['wildtype_seq'] = torch.from_numpy(wildtype_seq)
-        return graph, uni_id
-
-    def __len__(self):
-        return len(self.indexes)
-
-class GIN(torch.nn.Module):
-    def __init__(self, in_dim, layer_num=4):
-        super(GIN, self).__init__()
-        self.convs = torch.nn.ModuleList()
-        self.activations = torch.nn.ModuleList()
-        self.batch_norms = torch.nn.ModuleList()
-        for i in range(layer_num):
-            self.convs.append(
-                dgl.nn.pytorch.GINConv(torch.nn.Sequential(
-                    torch.nn.Linear(in_dim, in_dim, bias=False),
-                    torch.nn.BatchNorm1d(in_dim),
-                    torch.nn.LeakyReLU(),
-                    torch.nn.Linear(in_dim, in_dim, bias=False),
-                ), learn_eps=False))
-            self.activations.append(torch.nn.LeakyReLU())
-            self.batch_norms.append(torch.nn.BatchNorm1d(in_dim))
-        self.layer_num = layer_num
-        self.out_dim = in_dim * (layer_num+1)
-    def forward(self, g, h):
-        hs = [h]
-        for conv, batch_norm, act in zip(self.convs, self.batch_norms, self.activations):
-            h = conv(g, h)
-            h = batch_norm(h)
-            h = act(h)
-            hs.append(h)
-        return torch.cat(hs, dim=-1)   
-    
-# 定义 GNNModel 类，用于图神经网络推理
-class GNNModel(torch.nn.Module):
-    def __init__(self, in_dim, hidden_dim, dropout_rate=0.5):
-        super(GNNModel, self).__init__()
-        self.comp = torch.nn.Sequential(
-            torch.nn.Linear(in_dim, hidden_dim),
-            torch.nn.LeakyReLU()
-        )
-        self.gcn = GIN(hidden_dim)
-        self.classifier = torch.nn.Sequential(
-            torch.nn.Dropout(dropout_rate),
-            torch.nn.Linear(self.gcn.out_dim, self.gcn.out_dim),
-            torch.nn.LeakyReLU(),
-            torch.nn.Dropout(dropout_rate),
-            torch.nn.Linear(self.gcn.out_dim, 3000),
-            torch.nn.LeakyReLU(),
-            torch.nn.Dropout(dropout_rate),
-            torch.nn.Linear(3000, 2000),
-            torch.nn.LeakyReLU(),
-            torch.nn.Dropout(dropout_rate),
-            torch.nn.Linear(2000, 1000),
-            torch.nn.LeakyReLU(),
-            torch.nn.Dropout(dropout_rate),
-            torch.nn.Linear(1000, 1),
-            torch.nn.Sigmoid(),
-        )
-
-    def forward(self, g, wildtype_seq):
-        wildtype_h = self.comp(wildtype_seq)
-        gcn_h = self.gcn(g, wildtype_h)
-        with g.local_scope():
-            g.ndata['h'] = gcn_h
-            hg = dgl.readout_nodes(g, 'h', op='sum')
-        pred = self.classifier(hg)
-        return pred
-
-# 定义推理过程
-def infer(model, dataloader, device):
+def infer(model: torch.nn.Module, dataloader: DataLoader, device: torch.device) -> np.ndarray:
     model.eval()
     all_preds = []
     with torch.no_grad():
-        for graph, _ in dataloader:
+        for graph, _, _ in dataloader:
             graph = graph.to(device)
-            wildtype_seq = graph.ndata['wildtype_seq']
-            preds = model(graph, wildtype_seq).cpu().numpy()
+            wildtype_seq = graph.ndata["wildtype_seq"]
+            preds = model(graph, wildtype_seq).squeeze(1).cpu().numpy()
             all_preds.append(preds)
     return np.concatenate(all_preds)
 
-# 定义 collate_fn，用于正确处理 DGLGraph 数据
-def collate_fn(batch):
-    graphs, uni_ids = zip(*batch)
-    batched_graph = dgl.batch(graphs)  # 将图批处理成一个批次
-    return batched_graph, uni_ids
 
-def run_inference():
+def collate_fn(batch):
+    graphs, seqs, positions = zip(*batch)
+    return dgl.batch(graphs), seqs, positions
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run ToxGIN inference on preprocessed peptide graphs.")
+    parser.add_argument("--csv", type=str, default="test_sequence.csv", help="Input sequence CSV path.")
+    parser.add_argument("--data-dir", type=str, default="test_dataset", help="Directory with dgl_graph.bin and <seq>.npz.")
+    parser.add_argument("--model", type=str, default="model/best_model.pth", help="Path to trained checkpoint.")
+    parser.add_argument("--out", type=str, default="predictions.csv", help="Output predictions CSV path.")
+    parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--in-dim", type=int, default=None, help="Input node feature dim (inferred automatically if omitted).")
+    parser.add_argument("--hidden-dim", type=int, default=1024)
+    return parser
+
+
+def run_inference() -> None:
+    args = build_arg_parser().parse_args()
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
-    scv_path = 'test_sequence.csv'
-    # 加载数据
-    df = pd.read_csv(scv_path, index_col=0)
-    test_indexes = df.index  # 推理使用整个数据集
 
-    # 创建Dataset和DataLoader
-    test_dataset = GraphDataset(scv_path, 'test_data', test_indexes)
-    # test_dataloader = DataLoader(test_dataset, batch_size=1, shuffle=False, drop_last=False)
-    test_dataloader = DataLoader(test_dataset, batch_size=256, shuffle=False, drop_last=False, collate_fn=collate_fn)
-    # 加载预训练的模型
-    model = GNNModel(in_dim=3113, hidden_dim=1024).to(device)
-    model.load_state_dict(torch.load('best_model.pth'))  # 加载已训练好的模型
+    model_path = Path(args.model)
+    if not model_path.exists():
+        raise FileNotFoundError(
+            f"Model checkpoint not found: {model_path}. "
+            f"Download the pretrained checkpoint from the link in `model/README.md` or train one with `train.py`."
+        )
 
-    # 进行推理
+    test_dataset = GraphDataset(args.csv, args.data_dir, require_labels=False)
+    test_dataloader = DataLoader(
+        test_dataset,
+        batch_size=args.batch_size,
+        shuffle=False,
+        drop_last=False,
+        collate_fn=collate_fn,
+    )
+
+    sample_graph, _, _ = test_dataset[0]
+    in_dim = args.in_dim or int(sample_graph.ndata["wildtype_seq"].shape[-1])
+    model = GNNModel(in_dim=in_dim, hidden_dim=args.hidden_dim).to(device)
+    model.load_state_dict(torch.load(str(model_path), map_location=device))
+
     predictions = infer(model, test_dataloader, device)
 
-    # 输出预测结果
-    df['predicted_probability'] = predictions
-    df.to_csv('predictions.csv')  # 将预测结果保存到CSV文件
-    print("Predictions saved to 'predictions.csv'")
+    df_out = pd.read_csv(args.csv)
+    if df_out.columns[0].startswith("Unnamed") or df_out.columns[0] == "":
+        df_out = pd.read_csv(args.csv, index_col=0)
+    df_out["predicted_probability"] = predictions
+    df_out.to_csv(args.out)
+    print(f"Predictions saved to '{args.out}' ({len(predictions)} peptides)")
+
+    if "label" in df_out.columns:
+        metrics = evaluate_predictions(df_out["label"].astype(np.int32).values, predictions)
+        print(
+            f"Evaluation on {args.csv}: "
+            f"AUROC={metrics['AUROC']:.4f}, AUPRC={metrics['AUPRC']:.4f}, "
+            f"ACC={metrics['ACC']:.4f}, F1={metrics['F1']:.4f}, MCC={metrics['MCC']:.4f}, "
+            f"SE={metrics['SN']:.4f}, SP={metrics['SP']:.4f}"
+        )
+
 
 if __name__ == "__main__":
     run_inference()

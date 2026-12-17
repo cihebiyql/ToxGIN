@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+output_model*/
+*.pth
+*.pt
+*.npz
+*.bin
+*.pdb
+train_data/
+test_data/
+train_dataset_clean/
+test_dataset_clean/
